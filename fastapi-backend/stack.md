@@ -11,7 +11,7 @@ Enable the smallest set that unblocks the MVP. Adapters stay in the skill so wir
 | Files, images, PDFs, exports | **S3** (MinIO local) | Tiny ephemeral uploads you can keep on local FS briefly |
 | Full-text / faceted / relevance search | **Elasticsearch** | `ILIKE` / Postgres FTS is enough |
 | Sessions, rate limits, short-lived locks, queues-lite | **Redis** | Single-instance app with no caching needs |
-| Mobile/web login against your API | **JWT auth** | External IdP only, or public read-only API |
+| Mobile/web login for customer apps | **Supabase Auth** | `local_jwt` only for offline spikes / non-customer demos |
 
 ## Common bundles
 
@@ -39,7 +39,7 @@ Bolt onto any bundle when you need caching, brute-force limits, or ephemeral job
 | aioboto3 S3 | Local filesystem adapter | Same `ObjectStorage` port |
 | Elasticsearch | OpenSearch | Same `SearchIndex` port |
 | Redis | In-memory fake | Tests / single-process only |
-| JWT access+refresh | External IdP later | Keep `TokenService` port either way |
+| Supabase Auth + JWT verify | `local_jwt` fallback | Keep `AuthTokenVerifier` port either way |
 
 ## Anti-patterns
 

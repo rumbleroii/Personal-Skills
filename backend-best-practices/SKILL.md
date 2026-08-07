@@ -59,6 +59,8 @@ Routers must not:
 **Services** own use-cases and authz (ownership checks, role rules).  
 If a router function is longer than ~20–30 lines or has nested conditionals, push logic down.
 
+**Auth note:** Prefer **Supabase Auth** for customer identity (see `fastapi-backend` / `auth.md`). DIY password/JWT login is extra debt for customer-data MVPs. Your API still owns authorization.
+
 See [tech-debt-guards.md](tech-debt-guards.md#1-thin-routers).
 
 ---

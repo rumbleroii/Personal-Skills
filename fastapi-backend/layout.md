@@ -8,7 +8,7 @@ FastAPI is not classic MVC, but we keep the **same mental model** so every file 
 | **Model** | **Models** | `app/models/` (+ `app/domain/`) | DB shape + core business types |
 | **View** | **Schemas** | `app/schemas/` | Request/response JSON contracts |
 | *(use-cases)* | **Services** | `app/services/` | Business logic |
-| *(infra)* | **Adapters** | `app/adapters/` | Talk to Postgres/Mongo/S3/ES/Redis/JWT |
+| *(infra)* | **Adapters** | `app/adapters/` | Talk to Postgres/Mongo/S3/ES/Redis/Supabase JWT |
 | *(contracts)* | **Ports** | `app/ports/` | Interfaces services depend on |
 
 **Rule of thumb:** Router validates HTTP → Service does work → Model/Adapter persists → Schema shapes the response.
@@ -23,7 +23,7 @@ Client (web/mobile)
    Services (services/)    ← business logic
         │  uses ports
         ▼
-   Adapters (adapters/)    ← Postgres / Mongo / S3 / ES / Redis / JWT
+   Adapters (adapters/)    ← Postgres / Mongo / S3 / ES / Redis / Supabase
         │
         ▼
    Models (models/)        ← DB tables / documents
@@ -91,11 +91,11 @@ class ItemRead(BaseModel):
 ```
 
 ### Ports → `app/ports/`
-- `Protocol` interfaces: `RelationalStore`, `DocumentStore`, `ObjectStorage`, `SearchIndex`, `Cache`, `TokenService`
+- `Protocol` interfaces: `RelationalStore`, `DocumentStore`, `ObjectStorage`, `SearchIndex`, `Cache`, `AuthTokenVerifier`
 
 ### Adapters → `app/adapters/`
 - Concrete vendors implementing ports
-- Auth JWT + password hashing live here too (`adapters/auth/`)
+- Auth verify lives here (`adapters/auth/supabase_jwt.py`; local JWT only as fallback)
 
 ### Middleware + deps → `app/core/middleware.py` + `app/api/deps.py`
 - Cross-cutting: request ID, CORS, security headers, auth context
@@ -145,8 +145,9 @@ app/
     elasticsearch/
     redis/
     auth/
-      jwt.py
-      password.py
+      supabase_jwt.py         # default
+      jwt.py                  # local_jwt fallback
+      password.py             # local_jwt fallback
   core/
     logging.py
     errors.py                 # exception handlers
@@ -164,7 +165,7 @@ pyproject.toml
 
 1. **Middleware** — request id, CORS, optional auth header parse  
 2. **Router** — parse body → schema, inject deps  
-3. **Auth dep** — verify JWT (adapter), load `CurrentUser`  
+3. **Auth dep** — verify Supabase JWT (adapter), load/provision `CurrentUser`  
 4. **Service** — business rules, call ports  
 5. **Adapter + Model** — read/write Postgres/Mongo/S3/ES/Redis  
 6. **Schema** — return `*Read` model as JSON  
@@ -195,7 +196,7 @@ pyproject.toml
 | Mongo doc | `UserDocument` or domain name in `models/` |
 | Schemas | `UserCreate`, `UserUpdate`, `UserRead` |
 | Port | `ObjectStorage` |
-| Adapter class | `S3ObjectStorage`, `JwtTokenService` |
+| Adapter class | `S3ObjectStorage`, `SupabaseJwtVerifier` |
 
 ---
 

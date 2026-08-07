@@ -3,14 +3,16 @@ name: fastapi-backend
 description: >-
   Scaffold and configure a thin FastAPI API backend (routes + simple services)
   with pluggable adapters for Postgres, MongoDB, S3, Elasticsearch/OpenSearch,
-  Redis, JWT auth, and job enqueue. Use when starting a new API, wiring backend
-  infrastructure, or MVP API setup. Heavy file processing belongs in the
-  async-job-processor skill, not this API process.
+  Redis, Supabase Auth (default) or local JWT, and job enqueue. Use when
+  starting a new API, wiring backend infrastructure, or MVP API setup. Heavy
+  file processing belongs in the async-job-processor skill, not this API process.
 ---
 
 # FastAPI Backend
 
-Thin **API entry** service: routes, auth, simple services, and **enqueue** for heavy work.
+Thin **API entry** service: routes, authz, simple services, and **enqueue** for heavy work.
+
+**Authentication default: Supabase Auth** (customer identity). Your API verifies Supabase JWTs and owns authorization + domain data.
 
 Uses an **MVC-style split**: routers → services → models + schemas, with ports/adapters and auth middleware.
 
@@ -19,7 +21,8 @@ Uses an **MVC-style split**: routers → services → models + schemas, with por
 ## When to use
 
 - New FastAPI service / MVP API (HTTP edge)
-- CRUD, auth, validation, short sync use-cases
+- CRUD, validation, short sync use-cases
+- Supabase Auth integration (verify JWT, `/me`, roles in Postgres)
 - Accept uploads (presign/S3) + start jobs (`202` + `job_id`)
 - Wiring Postgres/Mongo/S3/ES/Redis adapters for request-path needs
 - Not for heavy background processing (use `async-job-processor`)
@@ -35,13 +38,13 @@ Uses an **MVC-style split**: routers → services → models + schemas, with por
 | Object storage | S3-compatible (boto3 / aioboto3) | local filesystem adapter |
 | Search | Elasticsearch or OpenSearch | omit if unused |
 | Cache / queues | Redis (cache + **job enqueue**) | omit if unused |
-| Auth | JWT access + refresh | omit / external IdP later |
+| Auth | **Supabase Auth** (verify JWT in API) | `local_jwt` fallback only |
 | Heavy processing | **Out of process** → `async-job-processor` | never inline in routes |
 | Packaging | `uv` | poetry/pip |
 | Lint/test | `ruff` + `pytest` + `httpx` | — |
 | Runtime glue | Docker Compose for deps | — |
 
-Read [stack.md](stack.md) for choose-when guidance. Read [layout.md](layout.md) for MVC map. Read [adapters.md](adapters.md) before implementing ports.
+Read [stack.md](stack.md) for choose-when guidance. Read [layout.md](layout.md) for MVC map. Read [adapters.md](adapters.md) before implementing ports. Read [auth.md](auth.md) for Supabase Auth.
 
 ## API vs async job processor
 
@@ -87,7 +90,8 @@ Backend scaffold:
 
 Ask (or infer) which of these are on for this app:
 
-`postgres | mongo | s3 | elasticsearch | redis | jwt_auth`
+`postgres | mongo | s3 | elasticsearch | redis | supabase_auth`  
+(optional fallback: `local_jwt` — not default for customer-data apps)
 
 Only scaffold what is enabled. Keep unused ports as thin stubs or omit folders entirely—do not leave dead half-wired clients.
 
@@ -101,11 +105,12 @@ Use [layout.md](layout.md). Memorize:
 | **Schemas** (View/DTO) | `app/schemas/` | `UserCreate`, `UserRead` |
 | **Models** (Model) | `app/models/` | SQLAlchemy tables, Beanie docs |
 | **Services** | `app/services/` | business use-cases |
-| **Ports** | `app/ports/` | `ObjectStorage`, `TokenService`, … |
-| **Adapters** | `app/adapters/` | Postgres, Mongo, S3, ES, Redis, JWT |
+| **Ports** | `app/ports/` | `ObjectStorage`, `AuthTokenVerifier`, … |
+| **Adapters** | `app/adapters/` | Postgres, Mongo, S3, ES, Redis, Supabase JWT |
 | **Middleware** | `app/core/middleware.py` | CORS, request-id, security headers, optional auth context |
 
 Routers never talk to vendors. Services never parse HTTP.
+
 ### 3. Settings + lifespan
 
 - One `Settings` class (`pydantic-settings`), env-driven
@@ -127,24 +132,28 @@ Minimum port surface (keep narrow):
 | `ObjectStorage` | put/get/delete/presign |
 | `SearchIndex` | index / delete / search |
 | `Cache` | get/set/delete/ttl |
-| `TokenService` | issue/verify access+refresh |
+| `AuthTokenVerifier` | verify access JWT (Supabase default) |
+| `TokenService` | local_jwt fallback only (issue/verify) |
 
-Details and skeletons: [adapters.md](adapters.md).
+Details: [adapters.md](adapters.md), [auth.md](auth.md).
 
-### 5. Auth (adapters + middleware + deps) + errors
+### 5. Auth (Supabase-first) + errors
 
-If `jwt_auth` enabled, scaffold all three layers (details in [adapters.md](adapters.md)):
+Default `supabase_auth` (details in [auth.md](auth.md)):
 
-1. **Adapters** — `adapters/auth/jwt.py` (issue/verify), `adapters/auth/password.py` (hash/verify)
-2. **Middleware** — CORS, `X-Request-ID`, security headers; optional `AuthContextMiddleware` that *parses* Bearer tokens into `request.state` but does not block public routes
-3. **Deps** — `get_current_user` / `require_roles` in `api/deps.py` for protected routes
-4. **Service + routes + schemas + model** — `AuthService`, `/api/v1/auth/*`, `schemas/auth.py`, `models/user.py`
+1. **Supabase Auth** — client signup/login/OAuth/password reset (not DIY in API)
+2. **Adapter** — `adapters/auth/supabase_jwt.py` verifies Bearer JWT
+3. **Middleware** — CORS, `X-Request-ID`, security headers; optional parse-only auth context
+4. **Deps** — `get_current_user` / `require_roles` (enforce on protected routes)
+5. **Postgres profile** — `users.auth_subject` = Supabase `sub`; roles/memberships in your tables
+6. **Routes** — `GET /api/v1/me` (and profile updates you own); omit DIY `/login` unless local_jwt fallback
 
 Rules:
 
-- Access JWT (short TTL) + refresh (longer, rotatable/revocable in Postgres when needed)
-- Enforce auth with **Depends**, not by failing inside middleware for every path
-- Ownership/role checks in **services**, not only in JWT claims
+- Supabase = **authentication**; your services = **authorization**
+- Enforce with **Depends**, not by blocking every path in middleware
+- Ownership/role checks in **services**, not only JWT claims
+- Never ship Supabase **service role** key to clients
 
 Global error shape:
 
@@ -178,7 +187,7 @@ App runs on host or in Compose; document both. Provide `.env.example` with every
 1. **Thin API only** — no heavy file/AI processing in this process; enqueue instead.
 2. **MVC homes are fixed** — routers/`api`, schemas/`schemas`, models/`models`, logic/`services`.
 3. **No vendor imports in routers/services** — only ports (adapters implement them).
-4. **Auth = adapter + middleware + deps** — crypto in adapters, headers in middleware, enforcement in Depends.
+4. **Auth = Supabase + verify adapter + deps** — identity in Supabase; authz in services; local_jwt only as fallback.
 5. **Adapters are swappable** — local FS ↔ S3, ES ↔ OpenSearch, Postgres ↔ SQLite.
 6. **Binary blobs go to object storage**, not Postgres/Mongo.
 7. **IDs that cross stores** live in the relational (or primary) store; other stores store references.
@@ -200,7 +209,8 @@ uv add aioboto3                                     # s3
 uv add elasticsearch[async]                         # elasticsearch
 uv add redis                                        # redis + job enqueue
 uv add arq                                          # enqueue to async-job-processor
-uv add PyJWT pwdlib[argon2]                         # jwt auth
+uv add PyJWT                                        # verify Supabase (or local) JWT
+# uv add pwdlib[argon2]                             # only if auth_provider=local_jwt
 uv add --dev ruff pytest pytest-asyncio httpx
 ```
 
@@ -219,7 +229,8 @@ When applying this skill, the agent should:
 ## Additional resources
 
 - [layout.md](layout.md) — MVC map: routers / services / models / schemas
-- [adapters.md](adapters.md) — ports, vendor adapters, auth middleware + deps
+- [adapters.md](adapters.md) — ports, vendor adapters, middleware + deps
+- [auth.md](auth.md) — Supabase Auth default + local_jwt fallback
 - [stack.md](stack.md) — when to enable each system
 - Companion: `async-job-processor` (`boundary.md`) — what must not run here
 - Companion: `backend-best-practices` — always-on tech-debt guards

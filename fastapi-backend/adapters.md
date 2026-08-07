@@ -14,7 +14,12 @@ class Settings(BaseSettings):
     env: str = "local"
     debug: bool = False
 
-    # Auth
+    # Auth (Supabase default — see auth.md)
+    auth_provider: Literal["supabase", "local_jwt"] = "supabase"
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    supabase_jwt_secret: str | None = None
+    # local_jwt fallback only
     jwt_secret: str | None = None
     jwt_access_ttl_seconds: int = 900
     jwt_refresh_ttl_seconds: int = 60 * 60 * 24 * 14
@@ -51,7 +56,14 @@ class Settings(BaseSettings):
     @property
     def redis_enabled(self) -> bool: return bool(self.redis_url)
     @property
-    def jwt_enabled(self) -> bool: return bool(self.jwt_secret)
+    def supabase_auth_enabled(self) -> bool:
+        return self.auth_provider == "supabase" and bool(
+            self.supabase_url and self.supabase_jwt_secret
+        )
+
+    @property
+    def local_jwt_enabled(self) -> bool:
+        return self.auth_provider == "local_jwt" and bool(self.jwt_secret)
 ```
 
 ## Port skeletons
@@ -151,111 +163,78 @@ class Cache(Protocol):
 
 **Adapter:** `redis.asyncio`. Use for sessions, rate limits, short-lived job status—not primary data.
 
-### TokenService
+### AuthTokenVerifier (default)
 
 ```python
 from typing import Protocol, Any
 
+class AuthTokenVerifier(Protocol):
+    def verify_access_token(self, token: str) -> dict[str, Any]: ...
+```
+
+**Default adapter:** `app/adapters/auth/supabase_jwt.py` — verify Supabase-issued JWT with `supabase_jwt_secret`.
+
+Full Supabase flow, user provisioning, and security checklist: [auth.md](auth.md).
+
+### TokenService (local_jwt fallback only)
+
+```python
 class TokenService(Protocol):
     def issue_access(self, subject: str, claims: dict[str, Any] | None = None) -> str: ...
     def issue_refresh(self, subject: str) -> str: ...
     def verify(self, token: str, *, refresh: bool = False) -> dict[str, Any]: ...
 ```
 
-**Adapter:** `app/adapters/auth/jwt.py` — PyJWT + secret from settings. Persist refresh token hashes if rotation/revoke is required (Postgres `refresh_tokens` table via models).
-
-**Password adapter:** `app/adapters/auth/password.py` — hash/verify with argon2 (`pwdlib` or `argon2-cffi`). Only used from `AuthService`, never from routers.
+Use with `adapters/auth/jwt.py` + password hashing **only** when `auth_provider=local_jwt`.
 
 ---
 
 ## Auth: adapters + middleware + deps
 
-Auth is split on purpose:
-
 | Piece | Where | Does |
 |---|---|---|
-| JWT issue/verify | `adapters/auth/jwt.py` | crypto only |
-| Password hash/verify | `adapters/auth/password.py` | crypto only |
-| Login/register/refresh | `services/auth.py` | use-cases |
-| HTTP routes | `api/v1/auth.py` | `/login`, `/refresh`, `/me` |
-| Request schemas | `schemas/auth.py` | `LoginRequest`, `TokenPair`, … |
-| User persistence | `models/user.py` | SQLAlchemy user row |
+| Signup/login/OAuth/reset | **Supabase Auth** (client SDK) | authentication |
+| JWT verify | `adapters/auth/supabase_jwt.py` | validate Bearer token |
+| Profile + roles | Postgres `users` + membership tables | authorization data |
+| `/me` + domain routes | `api/` + `services/` | app API |
 | Cross-cutting HTTP | `core/middleware.py` | CORS, request-id, security headers |
 | “Who is calling?” | `api/deps.py` | `CurrentUser`, `require_roles` |
 
 ### Middleware (always register)
 
-In `app/core/middleware.py` + `register_middleware(app)`:
-
-1. **CORSMiddleware** — allow configured origins; credentials if cookie/auth headers needed  
-2. **RequestIdMiddleware** — set/propagate `X-Request-ID`  
-3. **SecurityHeadersMiddleware** — `X-Content-Type-Options`, `X-Frame-Options`, etc.  
-4. Optional **AuthContextMiddleware** — if `Authorization: Bearer …` present, verify access token and stash claims on `request.state.user_claims` (do **not** hard-fail here; public routes must still work)
-
-Prefer **Depends for enforcement**, middleware only for optional context + headers.
-
-```python
-# app/core/middleware.py (shape)
-def register_middleware(app: FastAPI) -> None:
-    settings = get_settings()
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    app.add_middleware(RequestIdMiddleware)
-    app.add_middleware(SecurityHeadersMiddleware)
-    if settings.jwt_enabled:
-        app.add_middleware(AuthContextMiddleware)  # optional parse only
-```
-
-Add settings:
+1. **CORSMiddleware** — configured origins  
+2. **RequestIdMiddleware** — `X-Request-ID`  
+3. **SecurityHeadersMiddleware**  
+4. Optional **AuthContextMiddleware** — parse Bearer into `request.state` only; do not block public routes  
 
 ```python
 cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173"]
 ```
 
+Prefer **Depends for enforcement**.
+
 ### Auth deps (enforce on protected routes)
 
 ```python
-# app/api/deps.py
 async def get_current_user(request: Request) -> CurrentUser:
-    tokens: TokenService = request.app.state.tokens
+    verifier: AuthTokenVerifier = request.app.state.auth_verifier
     header = request.headers.get("Authorization")
     if not header or not header.startswith("Bearer "):
         raise Unauthorized("missing_bearer_token")
-    claims = tokens.verify(header.removeprefix("Bearer ").strip())
-    return CurrentUser(id=claims["sub"], roles=claims.get("roles", []))
-
-def require_roles(*roles: str):
-    async def _inner(user: Annotated[CurrentUser, Depends(get_current_user)]) -> CurrentUser:
-        if not set(roles).intersection(user.roles):
-            raise Forbidden("insufficient_role")
-        return user
-    return _inner
-
-CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+    claims = verifier.verify_access_token(header.removeprefix("Bearer ").strip())
+    profile = await user_service.get_or_provision(auth_subject=claims["sub"], email=claims.get("email"))
+    return CurrentUser(id=profile.id, auth_subject=claims["sub"], roles=profile.roles)
 ```
 
 ### Router usage
 
 ```python
 @router.get("/me", response_model=UserRead)
-async def me(user: CurrentUserDep, svc: AuthServiceDep):
+async def me(user: CurrentUserDep, svc: UserServiceDep):
     return await svc.get_user(user.id)
-
-@router.get("/admin", dependencies=[Depends(require_roles("admin"))])
-async def admin_only(): ...
 ```
 
-### Auth service responsibilities
-
-- register / login / refresh / logout  
-- call password + token adapters  
-- load/store user model via relational port/session  
-- never read raw `Authorization` headers (router/deps do that)
+Login/signup routes live with **Supabase**, not DIY API endpoints (unless local_jwt fallback).
 
 ## Lifespan wiring pattern
 
@@ -277,8 +256,10 @@ async def lifespan(app: FastAPI):
         app.state.search = build_elasticsearch(settings)
     if settings.redis_enabled:
         app.state.cache = build_redis(settings)
-    if settings.jwt_enabled:
-        app.state.tokens = JwtTokenService(settings)
+    if settings.supabase_auth_enabled:
+        app.state.auth_verifier = SupabaseJwtVerifier(settings)
+    elif settings.local_jwt_enabled:
+        app.state.auth_verifier = LocalJwtVerifier(settings)  # TokenService-backed
 
     yield
 

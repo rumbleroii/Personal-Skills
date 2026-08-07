@@ -131,5 +131,6 @@ When applying this skill:
 - [boundary.md](boundary.md) — API vs processor decision matrix
 - [layout.md](layout.md) — worker project tree
 - [queue.md](queue.md) — payloads, retries, arq wiring
+- Companion: `ai-job-workflows` — LangChain/LangGraph pipelines inside handlers
 - Companion: `backend-best-practices` — dead jobs, small payloads, shared contracts
 - Companion: `backend-observability`, `secrets-env-discipline`

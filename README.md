@@ -6,8 +6,9 @@ Personal Cursor Agent skills for rapid MVP prototyping.
 
 | Skill | Path | Purpose |
 |---|---|---|
-| `fastapi-backend` | [fastapi-backend/](fastapi-backend/) | Thin HTTP API: routes, simple services, auth, adapters, enqueue jobs |
+| `fastapi-backend` | [fastapi-backend/](fastapi-backend/) | Thin HTTP API: routes, services, **Supabase Auth**, adapters, enqueue jobs |
 | `async-job-processor` | [async-job-processor/](async-job-processor/) | Separate worker for file/long-running processing |
+| `ai-job-workflows` | [ai-job-workflows/](ai-job-workflows/) | LangChain/LangGraph AI jobs on the worker (extract, tools, RAG) |
 | `backend-observability` | [backend-observability/](backend-observability/) | Logs, correlation IDs, metrics, tracing, alerts |
 | `secrets-env-discipline` | [secrets-env-discipline/](secrets-env-discipline/) | Secrets, `.env.example`, typed settings hygiene |
 | `backend-best-practices` | [backend-best-practices/](backend-best-practices/) | Always-on tech-debt guards while developing |
@@ -15,13 +16,16 @@ Personal Cursor Agent skills for rapid MVP prototyping.
 ### System shape
 
 ```text
-Client → fastapi-backend (RPS-scaled)
+Client → Supabase Auth
+      → fastapi-backend (RPS-scaled)
               │ enqueue
               ▼
          Redis queue
               │
               ▼
      async-job-processor (queue-scaled)
+              │
+              └─ ai-job-workflows (LangChain / LangGraph)
 
 Cross-cutting: observability + secrets discipline + best-practices
 ```
@@ -35,6 +39,7 @@ $dest = "$env:USERPROFILE\.cursor\skills"
 foreach ($s in @(
   "fastapi-backend",
   "async-job-processor",
+  "ai-job-workflows",
   "backend-observability",
   "secrets-env-discipline",
   "backend-best-practices"
@@ -44,7 +49,7 @@ foreach ($s in @(
 ```
 
 ```bash
-for s in fastapi-backend async-job-processor backend-observability secrets-env-discipline backend-best-practices; do
+for s in fastapi-backend async-job-processor ai-job-workflows backend-observability secrets-env-discipline backend-best-practices; do
   cp -R "$s" ~/.cursor/skills/"$s"
 done
 ```
