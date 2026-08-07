@@ -18,7 +18,7 @@ After editing a skill at repo root, re-copy into `.cursor/skills` and `.claude/s
 
 | Skill | Purpose |
 |---|---|
-| `fastapi-backend` | Thin HTTP API: routes, services, **Supabase Auth**, adapters, enqueue jobs |
+| `fastapi-backend` | Thin HTTP API: routes, services, **Supabase Auth**, **WebSockets**, adapters, enqueue jobs |
 | `async-job-processor` | Separate worker for file/long-running processing |
 | `ai-job-workflows` | LangChain/LangGraph AI jobs on the worker |
 | `backend-observability` | Logs, correlation IDs, metrics, tracing, alerts |

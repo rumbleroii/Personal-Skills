@@ -118,8 +118,10 @@ app/
     v1/
       auth.py
       ...
+    ws.py                     # WebSocket endpoint(s)
   schemas/                    # VIEWS (API DTOs)
     auth.py
+    ws.py                     # WS envelope schemas
     ...
   models/                     # MODELS (persistence)
     base.py                   # SQLAlchemy DeclarativeBase
@@ -129,6 +131,7 @@ app/
     errors.py
   services/                   # use-cases
     auth.py
+    realtime.py               # channel authz + fanout rules
     ...
   ports/
     relational.py
@@ -137,6 +140,7 @@ app/
     search.py
     cache.py
     tokens.py
+    realtime.py               # RealtimeBus
   adapters/
     postgres/
     mongo/
@@ -144,6 +148,9 @@ app/
     local_storage/
     elasticsearch/
     redis/
+    realtime/
+      memory.py               # single-process bus
+      redis_pubsub.py         # multi-instance bus
     auth/
       supabase_jwt.py         # default
       jwt.py                  # local_jwt fallback
@@ -152,6 +159,7 @@ app/
     logging.py
     errors.py                 # exception handlers
     middleware.py             # RequestId, auth-context, security headers
+    ws_manager.py             # ConnectionManager + heartbeats
 alembic/
 tests/
 docker-compose.yml

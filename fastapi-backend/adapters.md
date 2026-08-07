@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str | None = None
 
+    # WebSockets / realtime
+    websockets_enabled: bool = True
+    ws_path: str = "/ws"
+    ws_heartbeat_seconds: int = 30
+    ws_max_connections_per_user: int = 5
+    ws_redis_channel_prefix: str = "ws"
+
     @property
     def postgres_enabled(self) -> bool: return bool(self.database_url)
     @property
@@ -55,6 +62,9 @@ class Settings(BaseSettings):
     def elasticsearch_enabled(self) -> bool: return bool(self.elasticsearch_url)
     @property
     def redis_enabled(self) -> bool: return bool(self.redis_url)
+    @property
+    def websockets_enabled_effective(self) -> bool:
+        return self.websockets_enabled
     @property
     def supabase_auth_enabled(self) -> bool:
         return self.auth_provider == "supabase" and bool(

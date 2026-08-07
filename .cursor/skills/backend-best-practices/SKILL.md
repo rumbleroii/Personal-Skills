@@ -61,6 +61,8 @@ If a router function is longer than ~20–30 lines or has nested conditionals, p
 
 **Auth note:** Prefer **Supabase Auth** for customer identity (see `fastapi-backend` / `auth.md`). DIY password/JWT login is extra debt for customer-data MVPs. Your API still owns authorization.
 
+**Realtime note:** WebSockets push status only — do not run file/AI work on the socket. Authorize every channel subscribe. Use Redis pub/sub when the API has more than one replica (see `fastapi-backend` / `websockets.md`).
+
 See [tech-debt-guards.md](tech-debt-guards.md#1-thin-routers).
 
 ---

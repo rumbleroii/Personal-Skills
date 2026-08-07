@@ -29,8 +29,15 @@ DATABASE_URL=postgresql+asyncpg://app:app@localhost:5432/app
 MONGO_URL=mongodb://localhost:27017
 MONGO_DB=app
 
-# --- redis (both when queue/cache on) ---
+# --- redis (both when queue/cache/WS fanout on) ---
 REDIS_URL=redis://localhost:6379/0
+
+# --- websockets (api) ---
+WEBSOCKETS_ENABLED=true
+WS_PATH=/ws
+WS_HEARTBEAT_SECONDS=30
+WS_MAX_CONNECTIONS_PER_USER=5
+WS_REDIS_CHANNEL_PREFIX=ws
 
 # --- s3 / minio (both, optional) ---
 S3_ENDPOINT_URL=http://localhost:9000

@@ -3,14 +3,15 @@ name: fastapi-backend
 description: >-
   Scaffold and configure a thin FastAPI API backend (routes + simple services)
   with pluggable adapters for Postgres, MongoDB, S3, Elasticsearch/OpenSearch,
-  Redis, Supabase Auth (default) or local JWT, and job enqueue. Use when
-  starting a new API, wiring backend infrastructure, or MVP API setup. Heavy
-  file processing belongs in the async-job-processor skill, not this API process.
+  Redis, WebSockets (realtime), Supabase Auth (default) or local JWT, and job
+  enqueue. Use when starting a new API, wiring backend infrastructure, realtime
+  push, or MVP API setup. Heavy file processing belongs in the
+  async-job-processor skill, not this API process.
 ---
 
 # FastAPI Backend
 
-Thin **API entry** service: routes, authz, simple services, and **enqueue** for heavy work.
+Thin **API entry** service: routes, authz, simple services, **WebSockets**, and **enqueue** for heavy work.
 
 **Authentication default: Supabase Auth** (customer identity). Your API verifies Supabase JWTs and owns authorization + domain data.
 
@@ -24,6 +25,7 @@ Uses an **MVC-style split**: routers → services → models + schemas, with por
 - CRUD, validation, short sync use-cases
 - Supabase Auth integration (verify JWT, `/me`, roles in Postgres)
 - Accept uploads (presign/S3) + start jobs (`202` + `job_id`)
+- WebSockets for job progress / live push (notify only; processing stays in worker)
 - Wiring Postgres/Mongo/S3/ES/Redis adapters for request-path needs
 - Not for heavy background processing (use `async-job-processor`)
 
@@ -37,14 +39,15 @@ Uses an **MVC-style split**: routers → services → models + schemas, with por
 | Document DB | MongoDB + Beanie (PyMongo Async) | omit if unused |
 | Object storage | S3-compatible (boto3 / aioboto3) | local filesystem adapter |
 | Search | Elasticsearch or OpenSearch | omit if unused |
-| Cache / queues | Redis (cache + **job enqueue**) | omit if unused |
+| Cache / queues | Redis (cache + **job enqueue** + WS pub/sub) | omit if unused |
+| Realtime | **WebSockets** + ConnectionManager | SSE/polling if simpler |
 | Auth | **Supabase Auth** (verify JWT in API) | `local_jwt` fallback only |
 | Heavy processing | **Out of process** → `async-job-processor` | never inline in routes |
 | Packaging | `uv` | poetry/pip |
 | Lint/test | `ruff` + `pytest` + `httpx` | — |
 | Runtime glue | Docker Compose for deps | — |
 
-Read [stack.md](stack.md) for choose-when guidance. Read [layout.md](layout.md) for MVC map. Read [adapters.md](adapters.md) before implementing ports. Read [auth.md](auth.md) for Supabase Auth.
+Read [stack.md](stack.md) for choose-when guidance. Read [layout.md](layout.md) for MVC map. Read [adapters.md](adapters.md) before implementing ports. Read [auth.md](auth.md) for Supabase Auth. Read [websockets.md](websockets.md) for realtime.
 
 ## API vs async job processor
 
@@ -90,7 +93,7 @@ Backend scaffold:
 
 Ask (or infer) which of these are on for this app:
 
-`postgres | mongo | s3 | elasticsearch | redis | supabase_auth`  
+`postgres | mongo | s3 | elasticsearch | redis | websockets | supabase_auth`  
 (optional fallback: `local_jwt` — not default for customer-data apps)
 
 Only scaffold what is enabled. Keep unused ports as thin stubs or omit folders entirely—do not leave dead half-wired clients.
@@ -106,7 +109,8 @@ Use [layout.md](layout.md). Memorize:
 | **Models** (Model) | `app/models/` | SQLAlchemy tables, Beanie docs |
 | **Services** | `app/services/` | business use-cases |
 | **Ports** | `app/ports/` | `ObjectStorage`, `AuthTokenVerifier`, … |
-| **Adapters** | `app/adapters/` | Postgres, Mongo, S3, ES, Redis, Supabase JWT |
+| **Adapters** | `app/adapters/` | Postgres, Mongo, S3, ES, Redis, Supabase JWT, realtime bus |
+| **WebSockets** | `app/api/ws.py` + `core/ws_manager.py` | realtime push (see [websockets.md](websockets.md)) |
 | **Middleware** | `app/core/middleware.py` | CORS, request-id, security headers, optional auth context |
 
 Routers never talk to vendors. Services never parse HTTP.
@@ -134,8 +138,9 @@ Minimum port surface (keep narrow):
 | `Cache` | get/set/delete/ttl |
 | `AuthTokenVerifier` | verify access JWT (Supabase default) |
 | `TokenService` | local_jwt fallback only (issue/verify) |
+| `RealtimeBus` | publish/subscribe for WS fanout (memory or Redis) |
 
-Details: [adapters.md](adapters.md), [auth.md](auth.md).
+Details: [adapters.md](adapters.md), [auth.md](auth.md), [websockets.md](websockets.md).
 
 ### 5. Auth (Supabase-first) + errors
 
@@ -154,6 +159,18 @@ Rules:
 - Enforce with **Depends**, not by blocking every path in middleware
 - Ownership/role checks in **services**, not only JWT claims
 - Never ship Supabase **service role** key to clients
+
+### 5b. WebSockets (optional realtime)
+
+If `websockets` enabled (details in [websockets.md](websockets.md)):
+
+1. `ConnectionManager` in `core/ws_manager.py` — local socket registry + heartbeat  
+2. `RealtimeBus` — memory (single instance) or Redis pub/sub (multi-instance)  
+3. `api/ws.py` — connect, auth via query token or first auth message (Supabase JWT)  
+4. `services/realtime.py` — authorize channel subscribe (`jobs:{id}`, `user:{id}`, …)  
+5. Job flow: `202` + `job_id` → client subscribes → worker/API publishes status events  
+
+Rules: notify only (no heavy work on the socket); authz on every subscribe; cap connections per user.
 
 Global error shape:
 
@@ -188,12 +205,13 @@ App runs on host or in Compose; document both. Provide `.env.example` with every
 2. **MVC homes are fixed** — routers/`api`, schemas/`schemas`, models/`models`, logic/`services`.
 3. **No vendor imports in routers/services** — only ports (adapters implement them).
 4. **Auth = Supabase + verify adapter + deps** — identity in Supabase; authz in services; local_jwt only as fallback.
-5. **Adapters are swappable** — local FS ↔ S3, ES ↔ OpenSearch, Postgres ↔ SQLite.
-6. **Binary blobs go to object storage**, not Postgres/Mongo.
-7. **IDs that cross stores** live in the relational (or primary) store; other stores store references.
-8. **Async end-to-end** for I/O adapters.
-9. **Secrets only via env** — never commit real credentials.
-10. Keep this skill generic — domain modules belong in the app, not this skill.
+5. **WebSockets notify only** — authorize channels; use Redis bus when scaling API replicas.
+6. **Adapters are swappable** — local FS ↔ S3, ES ↔ OpenSearch, Postgres ↔ SQLite.
+7. **Binary blobs go to object storage**, not Postgres/Mongo.
+8. **IDs that cross stores** live in the relational (or primary) store; other stores store references.
+9. **Async end-to-end** for I/O adapters.
+10. **Secrets only via env** — never commit real credentials.
+11. Keep this skill generic — domain modules belong in the app, not this skill.
 
 ## Scaffold command preferences
 
@@ -231,6 +249,7 @@ When applying this skill, the agent should:
 - [layout.md](layout.md) — MVC map: routers / services / models / schemas
 - [adapters.md](adapters.md) — ports, vendor adapters, middleware + deps
 - [auth.md](auth.md) — Supabase Auth default + local_jwt fallback
+- [websockets.md](websockets.md) — realtime WS, auth, Redis fanout, job events
 - [stack.md](stack.md) — when to enable each system
 - Companion: `async-job-processor` (`boundary.md`) — what must not run here
 - Companion: `backend-best-practices` — always-on tech-debt guards

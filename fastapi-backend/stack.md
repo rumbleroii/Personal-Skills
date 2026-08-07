@@ -11,6 +11,7 @@ Enable the smallest set that unblocks the MVP. Adapters stay in the skill so wir
 | Files, images, PDFs, exports | **S3** (MinIO local) | Tiny ephemeral uploads you can keep on local FS briefly |
 | Full-text / faceted / relevance search | **Elasticsearch** | `ILIKE` / Postgres FTS is enough |
 | Sessions, rate limits, short-lived locks, queues-lite | **Redis** | Single-instance app with no caching needs |
+| Live job progress / push notifications | **WebSockets** (+ Redis pub/sub if multi-instance) | Polling `GET /jobs/{id}` for tiny MVPs |
 | Mobile/web login for customer apps | **Supabase Auth** | `local_jwt` only for offline spikes / non-customer demos |
 
 ## Common bundles

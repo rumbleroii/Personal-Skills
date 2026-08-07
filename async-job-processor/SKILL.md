@@ -96,6 +96,7 @@ See [layout.md](layout.md). Core split:
 4. Retry with backoff until max → `dead`
 5. Never crash the whole worker on one bad job
 6. Idempotency: re-running the same `job_id` must be safe (overwrite or skip)
+7. Optional: after status changes, **publish** `{ job_id, status, … }` to Redis channel `jobs:{job_id}` so the API WebSocket layer can push to clients (see `fastapi-backend` / `websockets.md`)
 
 ### 7. Deploy shape
 
