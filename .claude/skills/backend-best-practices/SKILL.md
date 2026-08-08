@@ -18,6 +18,7 @@ Also apply companions:
 
 - `backend-observability` — logs, metrics, ids, alerts  
 - `secrets-env-discipline` — env/secrets hygiene  
+- `hipaa-compliance` — when handling PHI/ePHI (US healthcare)  
 
 Deep dives: [tech-debt-guards.md](tech-debt-guards.md).
 

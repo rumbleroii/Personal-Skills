@@ -16,7 +16,7 @@ shared/           # cross-cutting (secrets, observability)
 |---|---|
 | **backend/** | `fastapi-backend`, `async-job-processor`, `ai-job-workflows`, `backend-best-practices` |
 | **frontend/** | `react-native-app`, `nextjs-web` |
-| **shared/** | `secrets-env-discipline`, `backend-observability` |
+| **shared/** | `secrets-env-discipline`, `backend-observability`, `hipaa-compliance` |
 
 Canonical source = folders above. Edit there, then sync mirrors (commands below).
 
@@ -44,6 +44,7 @@ Canonical source = folders above. Edit there, then sync mirrors (commands below)
 |---|---|
 | `secrets-env-discipline` | Secrets, `.env.example`, typed settings (FE + BE) |
 | `backend-observability` | Logs, correlation IDs, metrics, alerts (API + worker) |
+| `hipaa-compliance` | HIPAA Privacy/Security/Breach practices for PHI/ePHI systems |
 
 ### System shape
 
@@ -59,7 +60,7 @@ Client (frontend/nextjs-web | frontend/react-native-app)
      backend/async-job-processor
               └─ backend/ai-job-workflows
 
-Cross-cutting: shared/observability + shared/secrets + backend/best-practices
+Cross-cutting: shared/observability + shared/secrets + shared/hipaa-compliance + backend/best-practices
 ```
 
 ## Install (personal — all projects)
@@ -76,6 +77,7 @@ $map = @{
   "frontend\nextjs-web" = "nextjs-web"
   "shared\secrets-env-discipline" = "secrets-env-discipline"
   "shared\backend-observability" = "backend-observability"
+  "shared\hipaa-compliance" = "hipaa-compliance"
 }
 foreach ($pair in $map.GetEnumerator()) {
   foreach ($root in @("$env:USERPROFILE\.cursor\skills", "$env:USERPROFILE\.claude\skills")) {
@@ -99,6 +101,7 @@ $map = @{
   "frontend\nextjs-web" = "nextjs-web"
   "shared\secrets-env-discipline" = "secrets-env-discipline"
   "shared\backend-observability" = "backend-observability"
+  "shared\hipaa-compliance" = "hipaa-compliance"
 }
 foreach ($pair in $map.GetEnumerator()) {
   foreach ($root in @(".\.cursor\skills", ".\.claude\skills")) {
